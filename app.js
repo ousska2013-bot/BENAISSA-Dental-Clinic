@@ -81,6 +81,54 @@ async function savePatientVisit(event,patientId){
   await openPatientRecord(patientId);
 }
 
-function renderPage(){document.getElementById("pageName").textContent=english?names[current][1]:names[current][0];if(current==="patients"){content.innerHTML="";patientsPage().then(html=>{content.innerHTML=html;const s=document.getElementById("patientSearch");if(s)s.addEventListener("input",searchPatients);});return;}content.innerHTML=current==="dashboard"?dashboard():modulePage(current)}
-function go(id){current=id;renderNav();renderPage()}function toast(msg){let t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2600)}
-document.getElementById("menuToggle").onclick=()=>document.getElementById("sidebar").classList.toggle("open");document.getElementById("langToggle").onclick=()=>{english=!english;document.documentElement.lang=english?"fr":"ar";document.documentElement.dir=english?"ltr":"rtl";document.getElementById("langToggle").textContent=english?"ع":"FR";renderNav();renderPage()};document.getElementById("year").textContent=new Date().getFullYear();renderNav();renderPage();
+let authChecked=false,activeUser=null;
+function loginPage(message=""){
+  document.body.classList.add("auth-mode");
+  content.innerHTML=`<div class="login-wrap"><section class="login-card">
+    <img src="Logo%20de%20clinique%20dentaire%20Benaissa.png" alt="BENAISSA Dental Clinic" class="login-logo">
+    <h1>تسجيل دخول المدير</h1><p>أدخل بيانات حساب الإدارة للوصول إلى نظام العيادة.</p>
+    ${message?`<div class="notice login-notice">${escapeHtml(message)}</div>`:""}
+    <form id="loginForm" class="login-form">
+      <label>البريد الإلكتروني<input name="email" type="email" autocomplete="username" required placeholder="admin@example.com"></label>
+      <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+      <button class="primary-btn" type="submit">دخول آمن</button>
+    </form><small>الدخول متاح للحسابات التي تحمل صلاحية المدير فقط.</small>
+  </section></div>`;
+  document.getElementById("loginForm").addEventListener("submit",loginAdmin);
+}
+async function loginAdmin(e){
+  e.preventDefault();const form=e.currentTarget;const fd=new FormData(form);
+  const button=form.querySelector("button");button.disabled=true;button.textContent="جارٍ التحقق...";
+  const {data,error}=await window.db.auth.signInWithPassword({email:fd.get("email"),password:fd.get("password")});
+  if(error){button.disabled=false;button.textContent="دخول آمن";loginPage("بيانات الدخول غير صحيحة أو تعذر الاتصال.");return;}
+  const {data:profile,error:profileError}=await window.db.from("profiles").select("role,first_name,last_name").eq("id",data.user.id).maybeSingle();
+  if(profileError||profile?.role!=="admin"){
+    await window.db.auth.signOut();loginPage("هذا الحساب لا يملك صلاحية المدير.");return;
+  }
+  activeUser=data.user;document.body.classList.remove("auth-mode");authChecked=true;renderNav();renderPage();addLogoutButton();
+}
+function addLogoutButton(){
+  let b=document.getElementById("logoutButton");
+  if(!b){b=document.createElement("button");b.id="logoutButton";b.className="language-button";b.textContent="خروج";b.title="تسجيل الخروج";document.querySelector(".top-actions").prepend(b);}
+  b.onclick=async()=>{await window.db.auth.signOut();activeUser=null;loginPage();};
+}
+async function requireAdmin(){
+  if(!window.db){loginPage("تعذر تهيئة الاتصال بقاعدة البيانات.");return false;}
+  const {data:{user}}=await window.db.auth.getUser();
+  if(!user){loginPage();return false;}
+  const {data:profile,error}=await window.db.from("profiles").select("role").eq("id",user.id).maybeSingle();
+  if(error||profile?.role!=="admin"){await window.db.auth.signOut();loginPage("يلزم حساب مدير صالح للدخول.");return false;}
+  activeUser=user;document.body.classList.remove("auth-mode");addLogoutButton();return true;
+}
+function renderPage(){
+  document.getElementById("pageName").textContent=english?names[current][1]:names[current][0];
+  if(!activeUser){loginPage();return;}
+  if(current==="patients"){content.innerHTML="";patientsPage().then(html=>{content.innerHTML=html;const s=document.getElementById("patientSearch");if(s)s.addEventListener("input",searchPatients);});return;}
+  content.innerHTML=current==="dashboard"?dashboard():modulePage(current);
+}
+function go(id){current=id;renderNav();renderPage()}
+function toast(msg){let t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2600)}
+document.getElementById("menuToggle").onclick=()=>document.getElementById("sidebar").classList.toggle("open");
+document.getElementById("langToggle").onclick=()=>{english=!english;document.documentElement.lang=english?"fr":"ar";document.documentElement.dir=english?"ltr":"rtl";document.getElementById("langToggle").textContent=english?"ع":"FR";renderNav();renderPage()};
+document.getElementById("year").textContent=new Date().getFullYear();renderNav();
+requireAdmin().then(ok=>{if(ok)renderPage();});
